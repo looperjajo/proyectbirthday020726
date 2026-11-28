@@ -1,0 +1,4 @@
+originals/
+output/*
+!output/.gitkeep
+__pycache__/
