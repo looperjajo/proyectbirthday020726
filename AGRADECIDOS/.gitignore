@@ -1,5 +1,4 @@
 originals/
-output/*.mp4
-output/*.mov
-output/*.MOV
+output/*
+!output/.gitkeep
 __pycache__/
