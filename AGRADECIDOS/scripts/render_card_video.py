@@ -17,8 +17,11 @@ import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fit_edges import fit_edges, corners_from
 from card_lib import clean_card, paper_distance, detect_thumb_core
+from hand_lib import hand_layer
 
 VID, RECT, OUTD = sys.argv[1:4]
+WITH_HAND = '--hand' in sys.argv
+OUTNAME = 'marco_agradecidos_CON_MANO' if WITH_HAND else 'marco_agradecidos'
 NMAX = int(sys.argv[sys.argv.index('--frames') + 1]) if '--frames' in sys.argv else None
 FW, FH = 2160, 3840
 RW, RH = 1800, 2600
@@ -52,7 +55,7 @@ enc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_f
                         '-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuva444p10le',
                         '-c:v', 'prores_ks', '-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0',
                         '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
-                        '-r', '30', f'{OUTD}/marco_agradecidos_ProRes4444_alpha.mov'], stdin=subprocess.PIPE)
+                        '-r', '30', f'{OUTD}/{OUTNAME}_ProRes4444_alpha.mov'], stdin=subprocess.PIPE)
 fyy, fxx = np.mgrid[0:FH, 0:FW].astype(np.float32) + 0.5
 log = []
 for k in range(N):
@@ -74,11 +77,21 @@ for k in range(N):
     dF = paper_distance(fxx, fyy, cf)
     alpha = np.clip(dF / RAMP + 0.5, 0, 1).astype(np.float32)
     col = np.clip(frame * (1 - um_f[..., None]) + clean_f * um_f[..., None], 0, 1)
+    if WITH_HAND:
+        # la mano que lo sujeta, encima del cartón (como en la realidad)
+        Fh, ah, (hx0, hy0, hx1, hy1) = hand_layer(frame, cf)
+        ca = alpha[hy0:hy1, hx0:hx1, None]; cc = col[hy0:hy1, hx0:hx1]; ha = ah[..., None]
+        A = ha + ca * (1 - ha)
+        col[hy0:hy1, hx0:hx1] = (ha * Fh + ca * (1 - ha) * cc) / np.maximum(A, 1e-6)
+        alpha[hy0:hy1, hx0:hx1] = A[..., 0]
+        info['hand_px'] = int((ah > 0.5).sum())
     col[alpha <= 0] = 0
     rgba = np.dstack([col[..., ::-1], alpha])                        # RGBA
     enc.stdin.write(np.round(rgba * 65535).astype('<u2').tobytes())
     bgra8 = np.round(np.dstack([col, alpha]) * 255).astype(np.uint8)
-    cv2.imwrite(f'{OUTD}/png/marco_agradecidos_{k+1:04d}.png', bgra8)
+    cv2.imwrite(f'{OUTD}/png/{OUTNAME}_{k+1:04d}.png', bgra8)
+    if k + 1 == 9:   # fotograma de referencia para la versión fija (16 bits)
+        cv2.imwrite(f'{OUTD}/fotograma09_16bit.png', np.round(np.dstack([col, alpha]) * 65535).astype(np.uint16))
     info.update(frame=k + 1, corners=np.round(cf, 1).tolist())
     log.append(info)
     print(k + 1, info['thumb'], info['hole'], info['flare'], flush=True)

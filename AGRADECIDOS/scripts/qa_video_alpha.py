@@ -4,8 +4,9 @@ cartón fijo centrado del PNG.
 Uso: python3 qa_video_alpha.py <video.mov> <render_log.json | marco.png> <modelo.npy>"""
 import sys, json, subprocess, numpy as np, cv2
 sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
-from card_lib import paper_distance
+from card_lib import paper_distance, quad_signed_distance
 VID, REF, MODEL = sys.argv[1:4]
+HAND = '--hand' in sys.argv
 FW, FH = 2160, 3840
 ow, oh, iw, ih, ml, mt = np.load(MODEL); PAD = 16
 if REF.endswith('.json'):
@@ -34,12 +35,19 @@ while True:
     vis = a > 0
     ink_zone = cv2.dilate((vis & (A > 137)).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
     win = d < -3                                         # fuera del papel (exterior o ventana), más allá del antialias
+    if HAND:   # zona donde está la mano (borde izquierdo, junto a la esquina inferior izquierda)
+        bl, wbl = c[3], c[7]
+        hand_roi = np.zeros_like(win); hand_roi[int(max(0, wbl[1] - 900)):int(bl[1] + 750), :int(bl[0] + 650)] = True
+        window = quad_signed_distance(fxx, fyy, c[4:]) > 3              # interior de la ventana
+        worst['ventana_interior'] = max(worst.get('ventana_interior', 0), int((a[window] > 0).sum()))
+        win = win & ~hand_roi
     worst['ventana'] = max(worst['ventana'], int((a[win] > 0).sum()))
     worst['papel_no_opaco'] = max(worst['papel_no_opaco'], int((a[d > 3] < 255).sum()))
-    worst['piel'] = max(worst['piel'], int((vis & ~ink_zone & (L < 175) & (B > 140) & (A > 131) & ((B - 128) >= 0.95 * (A - 128))).sum()))
+    if not HAND: worst['piel'] = max(worst['piel'], int((vis & ~ink_zone & (L < 175) & (B > 140) & (A > 131) & ((B - 128) >= 0.95 * (A - 128))).sum()))
     worst['morado'] = max(worst['morado'], int((vis & (A > 133) & (B < 126)).sum()))
     n += 1
 print(f'fotogramas comprobados: {n}')
+if HAND: print('  píxeles NO transparentes en la ventana central:', worst.get('ventana_interior'))
 print('peor fotograma —',
       f"píxeles NO transparentes fuera del papel (fondo+ventana): {worst['ventana']}",
       f"| píxeles de papel no opacos: {worst['papel_no_opaco']}",
