@@ -179,7 +179,7 @@ def make_ir(d=2.0, decay=3.2):
 
 # ============================================================ LA PIEZA
 # --- 1) ticks de corte (75 cortes): "paso en paso"
-for c in range(75):
+for c in range(67):
     t0 = c * CUT
     u = min(1.0, t0 / T_IGN)
     f = 900 + 1700 * u
