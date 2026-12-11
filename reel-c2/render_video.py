@@ -579,7 +579,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--frames', default=''); ap.add_argument('--sheet', default='')
     ap.add_argument('--out', default=''); ap.add_argument('--out1080', default='')
-    ap.add_argument('--audio', default=''); ap.add_argument('--jobs', type=int, default=4)
+    ap.add_argument('--audio', default=''); ap.add_argument('--jobs', type=int, default=3)
     ap.add_argument('--dump', default=f'{WORK}/work/dump')
     a = ap.parse_args()
     if a.frames:
@@ -612,10 +612,17 @@ def main():
                ['-c:v', 'libx264', '-preset', 'slow', '-crf', '14', '-pix_fmt', 'yuv420p', '-profile:v', 'high'] + \
                (af if a.audio else []) + ['-t', '15', '-movflags', '+faststart', a.out1080]
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    from collections import deque
     with mp.Pool(a.jobs, initializer=_init) as pool:
-        for i, buf in enumerate(pool.imap(_work, range(NF), chunksize=1)):
-            pr.stdin.write(buf)
-            if i % 30 == 0: print('frame', i, flush=True)
+        pend, done = deque(), 0
+        def drain():
+            nonlocal done
+            pr.stdin.write(pend.popleft().get()); done += 1
+            if done % 30 == 0: print('frame', done, flush=True)
+        for f in range(NF):                      # ventana acotada: evita acumular fotogramas 4K en RAM
+            pend.append(pool.apply_async(_work, (f,)))
+            if len(pend) >= a.jobs + 2: drain()
+        while pend: drain()
     pr.stdin.close(); pr.wait()
 
 if __name__ == '__main__':
